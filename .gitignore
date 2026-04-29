@@ -1,0 +1,68 @@
+# Virtual environment
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+dist/
+build/
+*.egg-info/
+.eggs/
+
+# Secrets & local config
+.env
+.env.*
+!.env.example
+*.env.local
+*.local.toml
+config.toml.local
+
+# Google / Gmail OAuth and API credentials (see mailmind/services/gmail/auth.py)
+google_client_secret.json
+client_secret*.json
+*client_secret*.json
+credentials.json
+token.json
+**/token.json
+service-account*.json
+*-service-account.json
+gcloud-application-credentials.json
+
+# OAuth / session payloads if ever copied into the repo
+*.token
+.mailmind/
+
+# TLS / keys (never commit private material)
+*.pem
+*.p12
+*.pfx
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+
+# MailMind local data (SQLite/Chroma under project; tokens live in ~/.mailmind at runtime — outside this repo)
+*.db
+*.sqlite
+chroma_db/
+
+# Alembic
+# (keep migrations/ but ignore local overrides)
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Test artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
