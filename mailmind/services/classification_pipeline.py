@@ -8,20 +8,24 @@ from __future__ import annotations
 import subprocess
 import sys
 import traceback
-
 from datetime import datetime
 
 from rich.console import Console
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.table import Table
-
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mailmind.core.config import get_settings
 from mailmind.core.database import SessionLocal, init_db
 from mailmind.models.classification_job import ClassificationJob
 from mailmind.models.email import Email
-from mailmind.services.ai.classifier import ClassifyResult, classify_email, get_all_emails, get_unclassified_emails
+from mailmind.services.ai.classifier import (
+    ClassifyResult,
+    classify_email,
+    get_all_emails,
+    get_unclassified_emails,
+)
 from mailmind.services.ai.provider import get_provider
 from mailmind.services.email_embedding_batch import embed_email_rows, fetch_pending_embedding_emails
 from mailmind.services.label_engine import apply_rules
@@ -31,6 +35,16 @@ JOB_PENDING = "pending"
 JOB_RUNNING = "running"
 JOB_COMPLETED = "completed"
 JOB_FAILED = "failed"
+
+
+def has_active_classification_job(session: Session) -> bool:
+    """True when a job is queued or running (exclusive access matters for SQLite)."""
+    n = session.scalar(
+        select(func.count())
+        .select_from(ClassificationJob)
+        .where(ClassificationJob.status.in_((JOB_PENDING, JOB_RUNNING)))
+    )
+    return bool(n)
 
 
 def _utc_naive_now() -> datetime:
@@ -171,7 +185,11 @@ def execute_classification_job(job_id: int, *, interactive: bool = False) -> Non
         classify_only = job_row.classify_only == 1
 
     try:
-        ai_provider = get_provider(settings.ai, override_provider=provider_override, override_model=model_override)
+        ai_provider = get_provider(
+            settings.ai,
+            override_provider=provider_override,
+            override_model=model_override,
+        )
     except ValueError as exc:
         patch_classification_job(
             job_id,
@@ -309,7 +327,11 @@ def execute_classification_job(job_id: int, *, interactive: bool = False) -> Non
                             pending_embed,
                             progress_tick=_tick if interactive else None,
                             on_embed_error=(
-                                (lambda em, exc: console.print(f"[red]Embed error email {em.id}: {exc}[/]"))
+                                (
+                                    lambda em, exc: console.print(
+                                        f"[red]Embed error email {em.id}: {exc}[/]"
+                                    )
+                                )
                                 if interactive
                                 else None
                             ),

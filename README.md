@@ -94,11 +94,11 @@ Health checks: SQLite, Alembic head, Chroma path, Ollama reachability, Gmail tok
 
 ### `mailmind fetch`
 
-Syncs the first active Gmail account into the local DB using Gmail’s search syntax under the hood.
+Syncs the first active Gmail account into the local DB using Gmail’s search syntax under the hood. **Already imported messages are skipped**: MailMind compares each Gmail message ID to `emails.provider_id` before calling **`messages.get`**, so repeat runs mainly cost **`messages.list`** pagination (until every query result has been scanned or enough new inserts are queued). Rows are inserted only once here; fetch **does not** refresh metadata for mail already stored (use future tooling if we add a `--refresh`-style workflow).
 
 | Flag | Purpose |
 |------|---------|
-| `--limit` / `-n` | Cap how many messages to sync. **If omitted**, MailMind lists and syncs **every** message that matches the query (paginated via the Gmail API — large mailboxes can take a long time). |
+| `--limit` / `-n` | Maximum **new** emails to ingest this run (**IDs already in the DB are skipped** toward that cap — MailMind keeps listing/paging Gmail until enough unseen IDs appear or Gmail runs out). If omitted, every matching Gmail ref not yet locally stored is downloaded (pagination can still be heavy on large searches). |
 | `--query` | Extra raw Gmail `q` string (combined with the other filters below). |
 | `--since YYYY-MM-DD` | Adds `after:YYYY/MM/DD` (received on or after this date). |
 | `--from` / `-f` | Restrict to a sender address (`from:` in Gmail). |
@@ -106,13 +106,17 @@ Syncs the first active Gmail account into the local DB using Gmail’s search sy
 | `--keyword` / `-k` | Word or phrase matched by Gmail search (subject/body/snippet). **Repeat** the flag for multiple terms (combined as Gmail AND). Phrases with spaces are quoted automatically. |
 | `--no-ai` | Reserved / no post-fetch AI in the current pipeline. |
 
+Successful runs print **`new=`**, **`skipped=`** (refs that were already synced), and **`processed=`** (new inserts this run).
+
+**Classification guard:** **`mailmind fetch`** exits **`1`** if any **`classification_jobs`** row is **`pending`** or **`running`** (foreground classify or the default background worker). Waiting avoids SQLite contention and **`database is locked`** errors. Inspect jobs with **`mailmind classification-jobs list`** until the worker finishes (status **`completed`** or **`failed`**), then retry fetch.
+
 **Examples**
 
 ```bash
-# Up to 100 messages from billing@example.com since New Year’s Day
+# Up to 100 new messages from billing@example.com since New Year’s Day (already-imported skipped)
 mailmind fetch --from billing@example.com --since 2026-01-01 --limit 100
 
-# All unread mail from a colleague (no limit — syncs every matching message)
+# All unread mail from a colleague not yet synced (scan may still walk many Gmail list pages if the mailbox is busy)
 mailmind fetch --from colleague@company.com --unread
 
 # Keyword search: invoices mentioning “Q1” (two AND terms)
@@ -122,7 +126,7 @@ mailmind fetch -k invoice -k Q1 --limit 50
 mailmind fetch --query "has:attachment" --since 2026-04-01 --limit 25
 ```
 
-Running **`mailmind fetch` with no filters and no `--limit`** syncs the whole mailbox (empty Gmail query). You’ll see a warning first; prefer `--since`, `--limit`, `--unread`, or `--from` for smaller jobs.
+Running **`mailmind fetch` with no filters and no `--limit`** matches an empty Gmail query (typically whole-mailbox breadth). You’ll see a warning first; prefer `--since`, `--limit`, `--unread`, or `--from` when you intend a narrower crawl.
 
 ### `mailmind classify`
 
@@ -257,7 +261,7 @@ mail-assistant/
 ## Typical workflow
 
 1. `mailmind auth connect`  
-2. `mailmind fetch --limit 50`  
+2. `mailmind fetch --limit 50` — ingests **up to 50 new** Gmail messages not yet present in SQLite (IDs you already synced are **`skipped`**; bodies are not re-downloaded).  
 3. `mailmind classify` — **background by default** (use **`--foreground`** to stay in the terminal). Same classify/embed/rules pipeline; **`mailmind classification-jobs list`** / **`show`** tracks progress and history. Default **10 unclassified** messages; **`--classify-only`** / **`--reclassify`** behave as above.  
 4. Optional: `mailmind embed --all` to backfill vectors after `--classify-only` or partial failures  
 5. Optional: `mailmind rules add ...` then `mailmind rules run --dry-run`  
@@ -286,5 +290,8 @@ Conventions used in this codebase (see [AGENT_PLAN.md](AGENT_PLAN.md) § Key Con
 |----------|----------|
 | [API_DOCS.md](API_DOCS.md) | REST API reference (endpoints, payloads, examples) |
 | [AGENT_PLAN.md](AGENT_PLAN.md) | Build phases, implementation notes, env quick reference |
+| [CHANGELOG.md](CHANGELOG.md) | Notable CLI/service changes, features, fixes |
 | [plan.md](plan.md) | Original product/schema design |
 | [.env.example](.env.example) | Environment variables template |
+
+Changelog summaries are grouped by date (**newest first**). For smaller projects this file doubles as lightweight release notes.

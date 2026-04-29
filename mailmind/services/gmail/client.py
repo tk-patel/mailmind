@@ -42,6 +42,30 @@ class GmailClient:
                 raise FetchError(f"Gmail API request failed with status={status}") from exc
         raise FetchError("Gmail API request failed after retries.")
 
+    def list_messages_page(
+        self, query: str, max_results: int, page_token: str | None = None
+    ) -> tuple[list[dict], str | None]:
+        """Fetch one page of message refs (``id`` / ``threadId``) from ``messages.list``.
+
+        ``max_results`` is capped at 500 (Gmail API maximum per request).
+        """
+        batch = max(1, min(500, max_results))
+        request = self._service.users().messages().list(
+            userId="me",
+            q=query or None,
+            maxResults=batch,
+            pageToken=page_token,
+        )
+        response = self._with_backoff(lambda: request.execute())
+        batch_msgs = response.get("messages") or []
+        next_token = response.get("nextPageToken")
+        _vv(
+            f"gmail.list_messages_page q={query!r} batch={batch} "
+            f"page_token={'set' if page_token else 'none'} next={'set' if next_token else 'none'} "
+            f"→ {len(batch_msgs)} ids"
+        )
+        return batch_msgs, next_token
+
     def list_messages(self, query: str, max_results: int | None) -> list[dict]:
         """List message IDs that match a query.
 
@@ -61,22 +85,10 @@ class GmailClient:
             else:
                 batch = page_cap
 
-            request = self._service.users().messages().list(
-                userId="me",
-                q=query or None,
-                maxResults=batch,
-                pageToken=page_token,
-            )
-            response = self._with_backoff(lambda: request.execute())
-            batch_msgs = response.get("messages", [])
+            batch_msgs, page_token = self.list_messages_page(query, batch, page_token)
             if not batch_msgs:
                 break
             messages.extend(batch_msgs)
-            page_token = response.get("nextPageToken")
-            _vv(
-                f"gmail.list_messages page q={query!r} batch={batch} "
-                f"page_token={'set' if page_token else 'none'} → +{len(batch_msgs)} ids (total {len(messages)})"
-            )
             if not page_token:
                 break
             if max_results is not None and len(messages) >= max_results:
